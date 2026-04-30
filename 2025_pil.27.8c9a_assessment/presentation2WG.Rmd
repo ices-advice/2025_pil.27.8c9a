@@ -1,0 +1,727 @@
+---
+title: "Sardine in the Cantabrian Sea and Atlantic Iberian waters (pil.27.8c9a)"
+subtitle: "`r lubridate::year(Sys.time())` assessment"
+author:
+institute: 
+date: "2025/11/24"
+output:
+  xaringan::moon_reader:
+    self_contained: true
+    css: [default, metropolis, metropolis-fonts]
+    lib_dir: libs
+    nature:
+      highlightStyle: github
+      highlightLines: true
+      countIncrementalSlides: false
+      slideNumberFormat: |
+        <div class="progress-bar-container">
+          <div class="progress-bar" style="width: calc(%current% / %total% * 100%);">
+          </div>
+        </div>`
+  seal: false
+---
+<style>
+.remark-slide-number {
+  position: inherit;
+}
+
+.remark-slide-number .progress-bar-container {
+  position: absolute;
+  bottom: 0;
+  height: 4px;
+  display: block;
+  left: 0;
+  right: 0;
+}
+
+.remark-slide-number .progress-bar {
+  height: 100%;
+  background-color: grey;
+}
+</style>
+
+```{r setup, include=FALSE}
+options(
+  htmltools.dir.version  = FALSE,
+  htmltools.preserve.raw = FALSE # needed for windows
+)
+
+knitr::opts_chunk$set(fig.retina = 3, warning = FALSE, message = FALSE)
+
+library(xaringan)
+library(gt)
+library(r4ss)
+library(ggplot2)
+library(tidyverse)
+library(icesAdvice)
+library(FLCore)
+library(FLAssess)
+library(FLash)
+library(ss3diags)
+theme_set(theme_bw())
+
+ass.yr <- lubridate::year(Sys.Date())
+last.yr <- ass.yr-1
+```
+
+
+# Assessment model
+
+- [Stock Synthesis](https://vlab.noaa.gov/web/stock-synthesis/home) since 2012, NOAA ([Methot and Wetzel, 2013](https://www.sciencedirect.com/science/article/pii/S0165783612003293))
+
+- Updated to version 3.30.22 in 2023
+
+
+- Age-based assuming a single area, fishery, season and genders combined.
+
+
+- Benchmark in February 2017 : 
+  - Method to estimate the initial population
+  - SR relationship (Berverton-Holt with $\sigma_{R}$ = 0.7 and steepness = 0.71)
+  - Selectivity-at-age for the spring acoustic survey and the fishery
+
+
+- Inter-Benchmark in October 2021 to include a recruitment index:
+ - Age 0 estimates of the autumn acoustic surveys in 9aCN area (1997-onwards)
+ - Abundance index with a power model for catchability
+ - Extra SD parameter for all abundance indexes
+ - Fine tuning ( $\sigma_{R}$ , recruitment deviations ramp)
+
+
+---
+# Current model settings and parameters
+
+```{r echo=FALSE}
+library(gt)
+read.csv("./boot/initial/data/ss3ModelStructure.csv") %>%
+  gt(groupname_col = "Group",
+     rowname_col = "What") %>%
+  tab_options(table.font.size = "65%",
+              column_labels.hidden = TRUE) %>%
+  cols_width(
+    c(What) ~ pct(23)
+  )%>%
+  tab_style(locations = cells_row_groups(), style = cell_text(weight = "bold"))
+```
+
+---
+# Input Data
+
+```{r echo=FALSE}
+read.csv("./boot/initial/data/DataInputTable.csv")%>%
+  gt() %>%
+  cols_label(
+    Data=md("**Data**"),
+    Year=md("**Years and age range**")
+  )%>%
+  cols_width(
+    c(Data) ~ pct(30)
+  )
+```
+
+
+```{r include=FALSE}
+
+#==============================================================================
+# RUN SS3 from r                                                           ----
+#==============================================================================
+# directory with ss3 input and output files of this year assessment
+dir.out  <- file.path("./model/run")
+
+#read outputs of the model
+
+out <- r4ss::SS_output(dir = dir.out,forecast=FALSE,verbose = TRUE, printstats = TRUE)
+
+#SS_plots(replist = out,dir = ".")
+###Plot for historical catch data (up to interim year)
+
+# read input files
+inputs <- r4ss::SS_read(dir = dir.out, verbose = TRUE)
+
+catch.endyr <- inputs$dat$catch$catch[inputs$dat$catch$year==ass.yr]
+
+# directory with ss3 input and output files of last assessment
+dir.base  <- c("./boot/initial/data/SS3_LastYearRun")
+
+#last years assessment
+base <- r4ss::SS_output(dir = dir.base,forecast=FALSE,verbose = FALSE, printstats = FALSE)
+
+mods_comp <- r4ss::SSgetoutput(dirvec = c(dir.out,dir.base), verbose = F)
+  
+modsSummary <- r4ss::SSsummarize(mods_comp, verbose = F)
+
+```
+
+---
+
+# Input Data
+
+```{r out.width="70%", echo=F}
+knitr::include_graphics("./output/run/plots/data_plot2.png")
+```
+
+---
+
+# Time series
+
+```{r, include=FALSE}
+library(tidyverse)
+
+F.all<-Fbar.all<-sel.all<-c()
+
+
+# ASSESSMENT this year
+  
+  # FISHING MORTALITY 2-5 YEARS
+  
+  selectivity<-subset(out$ageselex[out$ageselex$Fleet==1 & out$ageselex$Factor=="Asel2" & out$ageselex$Yr %in% c(out$startyr:out$endyr),c("Yr","0","1","2","3","4","5","6") ])
+  
+  linhas<-grep("F_\\d",out$derived_quants$Label)
+  
+  f.apical<-data.frame(f=out$derived_quants[linhas,"Value"])
+  f.apical$Yr<-out$startyr:(out$endyr+2)#report for forecast, have to remove 2 years
+
+    f.apsel<-merge(f.apical,selectivity,all.y = T,by="Yr")
+  
+  
+  f<-f.apsel$f*f.apsel[,c("0","1","2","3","4","5","6")]
+  f$Yr<-f.apsel$Yr
+  
+  refF<-apply(f[,c("2","3","4","5")],1,mean)
+  
+  f.out<-data.frame(Yr=f$Yr,Value=refF)
+  
+  cv.f<-data.frame(cv.f=out$derived_quants[linhas,"StdDev"]/out$derived_quants[linhas,"Value"])
+  cv.f$Yr<-out$startyr:(out$endyr+2)
+  
+  f.out<-merge(f.out,cv.f,all.x = T, by="Yr")
+  f.out$hi<-f.out$Value+qnorm(0.975)*f.out$cv.f*f.out$Value
+  f.out$lo<-f.out$Value-qnorm(0.975)*f.out$cv.f*f.out$Value
+  f.out$run<-rep(ass.yr, nrow(f.out))
+  #f.out<-f.out[,-3]
+  f.out$indicator <- "Fbar[2-5]"
+  
+```
+$B1^{+}$ variation of **`r  round((subset(out$timeseries, Era=="TIME" & Yr == out$endyr,c("Bio_smry")) - subset(out$timeseries, Era=="TIME" & Yr == out$endyr-1,c("Bio_smry")))/subset(out$timeseries, Era=="TIME" & Yr == out$endyr-1,c("Bio_smry"))*100,1)`%**,  $F_{bar[2-5]}$ variation of **`r  round((f.out$Value[f.out$Yr==out$endyr-1] - f.out$Value[f.out$Yr==(out$endyr-2)])/f.out$Value[f.out$Yr==(out$endyr-2)]*100,0)`%**,  **Recruits** variation of **`r  round((subset(out$timeseries, Era=="TIME" & Yr == out$endyr,c("Recruit_0")) - subset(out$timeseries, Era=="TIME" & Yr == out$endyr-1,c("Recruit_0")))/subset(out$timeseries, Era=="TIME" & Yr == out$endyr-1,c("Recruit_0"))*100,0)`%**
+
+.pull-left[
+
+```{r echo=FALSE}
+
+fileSAG <- icesSAG::readSAGxml(file = "./output/myxmlfile.xml")
+
+fileSAG$fishdata%>%
+  select('Year', 'Low_StockSize', 'StockSize', 'High_StockSize')%>%
+  as.data.frame()%>%
+  ggplot(aes(x = Year,y=StockSize/1000000)) +
+  geom_pointrange(aes(ymin = Low_StockSize/1000000, ymax = High_StockSize/1000000)) +
+    theme(text = element_text(size = 14),
+          plot.background =	element_rect(colour = NA, fill = NA),
+          axis.text.x=element_text(size=14),
+          axis.text.y=element_text(size=14),
+          panel.grid.minor.x = element_blank(),
+          panel.grid.major.x = element_blank(),
+          panel.grid.minor.y = element_blank(),
+          legend.position.inside = c(0.9,0.875)) +
+    labs(x="Year", y="Biomass 1+, million tonnes")
+
+
+```
+]
+
+.pull-right[
+
+- Spring acoustic survey variation of  `r round((subset(inputs$dat$CPUE, index==2 & year == out$endyr)$obs-subset(inputs$dat$CPUE, index==2 & year == out$endyr-1)$obs)/subset(inputs$dat$CPUE, index==2 & year == out$endyr-1)$obs*100,0)` % (in numbers)
+
+- Recruitment index variation of `r round((subset(inputs$dat$CPUE, index==4 & year == out$endyr)$obs-subset(inputs$dat$CPUE, index==4 & year == out$endyr-1)$obs)/subset(inputs$dat$CPUE, index==4 & year == out$endyr-1)$obs*100,0)`% (in numbers)
+
+
+]
+
+
+---
+
+# Time series
+
+$B1^{+}$ variation of **`r  round((subset(out$timeseries, Era=="TIME" & Yr == out$endyr,c("Bio_smry")) - subset(out$timeseries, Era=="TIME" & Yr == out$endyr-1,c("Bio_smry")))/subset(out$timeseries, Era=="TIME" & Yr == out$endyr-1,c("Bio_smry"))*100,1)`%**,  $F_{bar[2-5]}$ variation of **`r  round((f.out$Value[f.out$Yr==out$endyr-1] - f.out$Value[f.out$Yr==(out$endyr-2)])/f.out$Value[f.out$Yr==(out$endyr-2)]*100,0)`%**,  **Recruits** variation of **`r  round((subset(out$timeseries, Era=="TIME" & Yr == out$endyr,c("Recruit_0")) - subset(out$timeseries, Era=="TIME" & Yr == out$endyr-1,c("Recruit_0")))/subset(out$timeseries, Era=="TIME" & Yr == out$endyr-1,c("Recruit_0"))*100,0)`%**
+
+.pull-left[
+
+```{r echo=FALSE}
+
+fileSAG$fishdata%>%
+  select('Year', 'Low_Recruitment', 'Recruitment', 'High_Recruitment')%>%
+  as.data.frame()%>%
+  ggplot(aes(x = Year,y=Recruitment/1000000)) +
+  geom_pointrange(aes(ymin = Low_Recruitment/1000000, ymax = High_Recruitment/1000000)) +
+    theme(text = element_text(size = 14),
+          plot.background =	element_rect(colour = NA, fill = NA),
+          axis.text.x=element_text(size=14),
+          axis.text.y=element_text(size=14),
+          panel.grid.minor.x = element_blank(),
+          panel.grid.major.x = element_blank(),
+          panel.grid.minor.y = element_blank(),
+          legend.position.inside = c(0.9,0.875)) +
+    labs(x="Year",y="Age 0 recruits billions")
+
+
+```
+]
+
+.pull-right[
+
+- Spring acoustic survey variation of  `r round((subset(inputs$dat$CPUE, index==2 & year == out$endyr)$obs-subset(inputs$dat$CPUE, index==2 & year == out$endyr-1)$obs)/subset(inputs$dat$CPUE, index==2 & year == out$endyr-1)$obs*100,0)` % (in numbers)
+
+- Recruitment index variation of `r round((subset(inputs$dat$CPUE, index==4 & year == out$endyr)$obs-subset(inputs$dat$CPUE, index==4 & year == out$endyr-1)$obs)/subset(inputs$dat$CPUE, index==4 & year == out$endyr-1)$obs*100,0)`% (in numbers)
+
+
+]
+
+
+---
+
+# Time series
+
+$B1^{+}$ variation of **`r  round((subset(out$timeseries, Era=="TIME" & Yr == out$endyr,c("Bio_smry")) - subset(out$timeseries, Era=="TIME" & Yr == out$endyr-1,c("Bio_smry")))/subset(out$timeseries, Era=="TIME" & Yr == out$endyr-1,c("Bio_smry"))*100,1)`%**,  $F_{bar[2-5]}$ variation of **`r  round((f.out$Value[f.out$Yr==out$endyr-1] - f.out$Value[f.out$Yr==(out$endyr-2)])/f.out$Value[f.out$Yr==(out$endyr-2)]*100,0)`%**,  **Recruits** variation of **`r  round((subset(out$timeseries, Era=="TIME" & Yr == out$endyr,c("Recruit_0")) - subset(out$timeseries, Era=="TIME" & Yr == out$endyr-1,c("Recruit_0")))/subset(out$timeseries, Era=="TIME" & Yr == out$endyr-1,c("Recruit_0"))*100,0)`%**
+
+.pull-left[
+
+```{r echo=FALSE}
+
+fileSAG$fishdata%>%
+  select('Year', 'Low_FishingPressure', 'FishingPressure', 'High_FishingPressure')%>%
+  as.data.frame()%>%
+  ggplot(aes(x = Year,y=FishingPressure)) +
+  geom_pointrange(aes(ymin = Low_FishingPressure, ymax = High_FishingPressure)) +
+    theme(text = element_text(size = 14),
+          plot.background =	element_rect(colour = NA, fill = NA),
+          axis.text.x=element_text(size=14),
+          axis.text.y=element_text(size=14),
+          panel.grid.minor.x = element_blank(),
+          panel.grid.major.x = element_blank(),
+          panel.grid.minor.y = element_blank(),
+          legend.position = c(0.9,0.875)) +
+    labs(x="Year",y=latex2exp::TeX('$Fbar_{2-5}$'))
+
+
+
+
+
+  
+  
+```
+]
+
+.pull-right[
+
+- Spring acoustic survey variation of  `r round((subset(inputs$dat$CPUE, index==2 & year == out$endyr)$obs-subset(inputs$dat$CPUE, index==2 & year == out$endyr-1)$obs)/subset(inputs$dat$CPUE, index==2 & year == out$endyr-1)$obs*100,0)` % (in numbers)
+
+- Recruitment index variation of `r round((subset(inputs$dat$CPUE, index==4 & year == out$endyr)$obs-subset(inputs$dat$CPUE, index==4 & year == out$endyr-1)$obs)/subset(inputs$dat$CPUE, index==4 & year == out$endyr-1)$obs*100,0)`% (in numbers)
+
+
+]
+
+
+---
+
+# `r ass.yr ` versus `r last.yr `
+
+### Biomass of Age 1 and older
+
+```{r include=FALSE}
+
+difyears <- list(base,out)
+sumdifYears <- r4ss::SSsummarize(biglist=difyears,verbose = FALSE)
+
+SSplotComparisons(sumdifYears,subplots = c(2,8,10,12),verbose = FALSE,plotdir = "./report",legendlabels = c("Last Year","This Year"),png=T,endyrvec = c(2027,2027))
+
+```
+
+```{r out.width="80%", echo=F}
+
+knitr::include_graphics("report/run/timeseries_biomass.png")
+```
+
+---
+
+# `r ass.yr` versus `r last.yr `
+
+### Recruits
+
+```{r out.width="80%", echo=F}
+knitr::include_graphics("report/run/timeseries_Recruits.png")
+```
+
+---
+
+# `r ass.yr ` versus `r last.yr `
+
+### Recruitment deviations
+
+ - Recruitment deviations shifted from positive in the 1980s to negative in the second half of the 2000s with the exception of 2019 and 2022 year classes
+ 
+```{r out.width="60%", echo=F}
+knitr::include_graphics("report/compare12_recdevs_uncertainty.png")
+```
+
+---
+
+# `r ass.yr ` versus `r last.yr `
+
+### Fishing mortality
+
+
+```{r out.width="80%", echo=F}
+knitr::include_graphics("report/run/timeseries_fbar.png")
+```
+
+---
+
+# `r ass.yr ` versus `r last.yr `
+
+.pull-left[
+
+```{r echo=FALSE}
+
+tbl2 <- r4ss::SStableComparisons(sumdifYears, models = "all",verbose = FALSE)
+colnames(tbl2) <- c("Label", "Last Year","This Year")
+
+tbl2%>%
+  gt::gt()%>%
+  tab_style(locations = cells_column_labels(), style = cell_text(weight = "bold"))%>%
+  fmt_number(columns = 2:3)
+
+```
+
+]
+
+.pull-right[
+
+Recruitment index is modeled with a power function that is estimated to be very close to 1
+
+```{r, echo=F}
+
+qq <- out$index_variance_tuning_check[,c("Fleet","Q","RMSE")]
+tt <- base$index_variance_tuning_check[,c("Fleet","Q","RMSE")]
+
+qq$Advice <- ass.yr
+tt$Advice <- last.yr
+
+bind_rows(qq,tt)%>%
+  pivot_longer(names_to = "What", values_to = "value", c(Q, RMSE)) %>%
+  pivot_wider(id_cols=1,names_from=c("Advice", "What"),values_from = "value") %>%
+  mutate_at(vars(2:5), as.numeric) %>%
+  mutate_at("Fleet", factor, levels = 2:4, labels = c("Acoustic Survey","DEPM survey","Rec Survey")) %>%
+  gt::gt() %>%
+  sub_missing(2:5) %>%
+  fmt_number(c(3,5), decimals = 2) %>%
+  fmt_scientific(c(2,4), decimals = 2) %>%
+    cols_merge(c("2025_Q", "2025_RMSE"), pattern = "{1} ({2})") %>%
+    cols_merge(c("2024_Q", "2024_RMSE"), pattern = "{1} ({2})") %>%
+  cols_label("2025_Q" = "2025", "2024_Q" = "2024") %>%
+   tab_spanner(
+    label = "Q (RMSE)",
+    columns = c("2025_Q", "2024_Q")
+  ) %>%
+  tab_style(locations=list(cells_column_labels(), cells_column_spanners()),
+            style=cell_text(weight='bold'))
+
+```
+
+]
+
+
+---
+# Catchability parameters
+
+
+```{r echo=F, out.height="80%"}
+tab1 <- out$estimated_non_dev_parameters%>%
+  rownames_to_column("Parameter") %>%
+  select(1:6, 8:9) %>%
+  filter(grepl("^(Ln)?Q_", Parameter)) %>%
+  gt::gt()%>%
+  fmt_number(c("Value", "Parm_StDev","Init")) %>%
+  fmt_scientific("Gradient") %>%
+  tab_style(locations=cells_column_labels(), style=cell_text(weight='bold'))%>%
+  tab_style(cell_fill(color = "lightblue"),
+    locations = cells_body(
+      columns = Value,
+      rows = Value >= 0.89))
+
+
+# tab2 <- base$estimated_non_dev_parameters%>%
+#   rownames_to_column("Parameter") %>%
+#   select(1:6, 8:9) %>%
+#   filter(grepl("^(Ln)?Q_", Parameter)) %>%
+#   gt::gt()%>%
+#   fmt_number(c("Value", "Parm_StDev")) %>%
+#   fmt_scientific("Gradient") %>%
+#   tab_style(locations=cells_column_labels(), style=cell_text(weight='bold'))%>%
+#   tab_style(cell_fill(color = "lightblue"),
+#     locations = cells_body(
+#       columns = Value,
+#       rows = Value >= 0.89))
+# 
+# gtTable = tab1
+# table1 = gtTable$`_data`
+# 
+# gtTable = tab2
+# table2 = gtTable$`_data`
+# 
+# fullTable = rbind(table1, table2)
+# 
+# gtTable = gt(fullTable) %>%
+#     tab_row_group(
+#         label = "2022 preliminary assessment",
+#         rows = 1:7
+#     ) %>% 
+#     tab_row_group(
+#         label = "2021 assessment",
+#         rows = 8:14
+#     )%>% 
+#     tab_style(
+#         style = list(
+#             cell_fill(color = "lightgray")
+#         ),
+#         locations = cells_row_groups()
+#     )%>%
+#     fmt_number(c("Value", "Parm_StDev")) %>%
+#     fmt_scientific("Gradient") %>%
+#     tab_style(locations=cells_column_labels(), style=cell_text(weight='bold'))%>%
+#     tab_style(cell_fill(color = "lightblue"),
+#               locations = cells_body(
+#                   columns = Value,
+#                   rows = Value >= 0.89))
+# 
+# gtTable
+
+tab1
+```
+
+
+---
+
+# Fit to the spring acoustic survey
+
+ - Higher values of the index always show a poorer fit
+
+```{r out.width="90%", echo=F}
+knitr::include_graphics("report/run/index2_cpuefit_Acoustic_survey.png")
+```
+
+---
+# Fit to the DEPM survey
+
+- Last DEPM estimates included in 2023 same year as the DEPM survey
+- Very good fit for the 2023 DEPM survey.
+
+```{r out.width="95%", echo=F}
+knitr::include_graphics("report/run/index2_cpuefit_DEPM_survey.png")
+```
+
+---
+# Fit to the autumn acoustic survey
+
+```{r out.width="95%", echo=F}
+knitr::include_graphics("report/run/index2_cpuefit_Rec_survey.png")
+```
+
+---
+# Fit to the autumn acoustic survey
+
+ - Lower values of recruitment index also have poorer fits
+ 
+```{r out.width="95%", echo=F}
+knitr::include_graphics("report/run/index5_logcpuefit_Rec_survey.png")
+```
+
+---
+
+# Catch at age
+
+
+.pull-left[
+## Residuals
+```{r  echo=F}
+knitr::include_graphics("report/run/comp_agefit_residsflt1mkt0_page2.png")
+```
+]
+
+
+.pull-right[
+## Fit
+```{r  echo=F}
+knitr::include_graphics("report/run/comp_agefit_flt1mkt0_page2.png")
+```
+]
+
+---
+# Abundance at age
+
+
+.pull-left[
+## Residuals
+```{r  echo=F}
+knitr::include_graphics("report/run/comp_agefit_residsflt2mkt0_page2.png")
+```
+
+]
+
+.pull-right[
+## Fit
+
+```{r echo=F,out.width="50%"}
+knitr::include_graphics("report/run/comp_agefit_flt2mkt0_page1.png")
+knitr::include_graphics("report/run/comp_agefit_flt2mkt0_page2.png")
+```
+
+]
+
+
+---
+# Age composition overall fit
+
+- Overall fitting is very good
+
+```{r out.height="60%",out.width="60%", echo=F}
+knitr::include_graphics("report/run/comp_agefit__aggregated_across_time.png")
+```
+
+---
+# Stock-recruitment relationship
+
+- Estimate for 2025 recruitment is lower than what the SR relationship assumes in the model
+
+```{r out.height="60%", out.width="50%",echo=F}
+knitr::include_graphics("report/run/SR_curve2.png")
+```
+---
+class: inverse, center, middle
+
+# RETROSPECTIVE
+
+
+---
+# Retrospective Analysis
+
+- Mohn's rho values for B1+ the Rule of thumb for significant retrospective pattern by 0.01:
+
+ -- Short-lived stocks: Mohn's rho higher than 0.3 or lower than -0.22 [(Hurtado-Ferro et al., 2015](https://academic.oup.com/icesjms/article/72/1/99/2804338)
+
+
+
+
+
+---
+
+# B1+ Retrospective
+
+.left-column[
+
+```{r, include = FALSE}
+load("./output/retro/retrospective.RData")
+```
+
+
+Mohn rho value of `r round(rho$Rho[rho$Label=="B1+"],3) `
+
+
+```{r, echo=F, attr.message= FALSE}
+
+bio.rho <- icesAdvice::mohn(subset(retroSummary$SmryBio,Yr %in% c(retroSummary$startyrs[1]:retroSummary$endyrs[1])),details = TRUE)
+
+bio.rho$compare%>%
+  gt::gt()%>%
+  tab_style(locations = cells_column_labels(), style = cell_text(weight = "bold"))%>%
+  fmt_number(columns = 3,n_sigfig = 3)%>%
+  tab_options(table.font.size = "60%")
+
+
+```
+]
+
+.right-column[
+
+```{r, echo=F}
+knitr::include_graphics("report/retro/retroBio.png")
+
+```
+]
+---
+
+# Recruits Retrospective
+
+.left-column[
+
+Mohn rho value of `r round(rho$Rho[rho$Label=="Recruits"],3) `
+
+```{r, echo=F}
+
+rec.rho <- icesAdvice::mohn(subset(retroSummary$recruits,Yr %in% c(retroSummary$startyrs[1]:retroSummary$endyrs[1])),details = TRUE)
+
+rec.rho$compare%>%
+  gt::gt()%>%
+  tab_style(locations = cells_column_labels(), style = cell_text(weight = "bold"))%>%
+  fmt_number(columns = 3, n_sigfig = 3)%>%
+  tab_options(table.font.size = "50%")
+
+```
+
+]
+
+.right-column[
+
+```{r, echo=F}
+  knitr::include_graphics("report/retro/retroRecruits.png")
+
+```
+]
+
+---
+
+# Fishing mortality Retrospective
+
+.left-column[
+
+Mohn rho value of `r round(rho$Rho[rho$Label=="Fbar2-5"],3) `
+
+```{r, echo=F}
+F25.rho <- icesAdvice::mohn(Fbar.all[,c(1,2,7)]%>%tidyr::spread(retro_run, Value)%>%relocate(`2025`,`2024`,`2023`,`2022`,`2021`,`2020`,Year),details = TRUE)
+
+F25.rho$compare%>%
+  gt::gt()%>%
+  tab_style(locations = cells_column_labels(), style = cell_text(weight = "bold"))%>%
+  fmt_number(columns = 1:3,n_sigfig = 3)%>%
+  tab_options(table.font.size = "60%")
+
+```
+]
+
+.right-column[
+
+```{r, echo=F}
+knitr::include_graphics("report/retro/retroFbar.png")
+
+```
+
+]
+
+---
+
+class: center, middle
+
+<big>Thanks!</big>
+
+```{r, echo=F, out.width="50%"}
+knitr::include_graphics("./boot/initial/data/Sardina_pilchardus_Gervais.jpg")
+
+```
+
+--
+
+Questions?
+
+
+
+
